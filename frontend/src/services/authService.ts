@@ -1,0 +1,110 @@
+import type { Role, User } from '@/types/auth';
+import { apiClient } from './apiClient';
+
+import type { ThemeColor } from '@/constant/theme';
+
+export interface ApiUserPreferences {
+  theme?: 'light' | 'dark' | 'system';
+  themeColor: ThemeColor | string;
+  darkMode: boolean;
+  language: 'en' | 'gu' | 'hi';
+  currency?: 'USD' | 'INR' | 'EUR' | 'GBP';
+  dateFormat?:
+    | 'YYYY-MM-DD'
+    | 'DD/MM/YYYY'
+    | 'MM/DD/YYYY'
+    | 'DD-MM-YYYY'
+    | 'MMM d, yyyy'
+    | 'd MMM yyyy'
+    | 'MMMM d, yyyy';
+  sessionTimeoutMinutes?: number;
+}
+
+export interface ApiUser {
+  id: string;
+  employeeCode: string;
+  fullName: string;
+  email: string;
+  role: Role;
+  department?: string;
+  designation?: string;
+  phone?: string;
+  avatar?: string;
+  isActive: boolean;
+  preferences?: ApiUserPreferences;
+}
+
+export interface ApiResponsePayload<T> {
+  success: boolean;
+  message: string;
+  data: T;
+}
+
+export interface AuthResponseData {
+  accessToken: string;
+  user: ApiUser;
+  preferences?: ApiUserPreferences;
+}
+
+export interface LoginRequestPayload {
+  email: string;
+  password: string;
+  rememberMe?: boolean;
+}
+
+export interface RegisterRequestPayload {
+  fullName: string;
+  email: string;
+  password: string;
+  role: Role;
+}
+
+export function mapApiUserToFrontendUser(apiUser: ApiUser): User {
+  return {
+    id: apiUser.id,
+    name: apiUser.fullName,
+    email: apiUser.email,
+    role: apiUser.role,
+    avatar: apiUser.avatar,
+    employeeId: apiUser.employeeCode,
+    department: apiUser.department,
+    position: apiUser.designation,
+    phone: apiUser.phone,
+    status: apiUser.isActive ? 'ACTIVE' : 'INACTIVE',
+  };
+}
+
+export async function loginApi(payload: LoginRequestPayload): Promise<AuthResponseData> {
+  const { data } = await apiClient.post<ApiResponsePayload<AuthResponseData>>(
+    '/auth/login',
+    payload,
+  );
+  return data.data;
+}
+
+export async function registerApi(payload: RegisterRequestPayload): Promise<AuthResponseData> {
+  const { data } = await apiClient.post<ApiResponsePayload<AuthResponseData>>(
+    '/auth/register',
+    payload,
+  );
+  return data.data;
+}
+
+export async function logoutApi(): Promise<void> {
+  await apiClient.post<ApiResponsePayload<null>>('/auth/logout');
+}
+
+export async function refreshApi(): Promise<{ accessToken: string }> {
+  const { data } = await apiClient.post<ApiResponsePayload<{ accessToken: string }>>(
+    '/auth/refresh',
+    {},
+  );
+  return data.data;
+}
+
+export async function getMeApi(): Promise<{ user: ApiUser; preferences?: ApiUserPreferences }> {
+  const { data } = await apiClient.get<
+    ApiResponsePayload<{ user: ApiUser; preferences?: ApiUserPreferences }>
+  >('/auth/me');
+  return data.data;
+}
