@@ -46,6 +46,24 @@ export interface AuthResponseData {
   preferences?: ApiUserPreferences;
 }
 
+export interface LoginChallengeResponseData {
+  otpRequired: true;
+  otpToken: string;
+  email: string;
+  expiresInSeconds: number;
+}
+
+export type LoginResponseData = AuthResponseData | LoginChallengeResponseData;
+
+export interface VerifyOtpRequestPayload {
+  otpToken: string;
+  otp: string;
+}
+
+export interface ResendOtpRequestPayload {
+  otpToken: string;
+}
+
 export interface LoginRequestPayload {
   email: string;
   password: string;
@@ -74,9 +92,27 @@ export function mapApiUserToFrontendUser(apiUser: ApiUser): User {
   };
 }
 
-export async function loginApi(payload: LoginRequestPayload): Promise<AuthResponseData> {
-  const { data } = await apiClient.post<ApiResponsePayload<AuthResponseData>>(
+export async function loginApi(payload: LoginRequestPayload): Promise<LoginResponseData> {
+  const { data } = await apiClient.post<ApiResponsePayload<LoginResponseData>>(
     '/auth/login',
+    payload,
+  );
+  return data.data;
+}
+
+export async function verifyOtpApi(payload: VerifyOtpRequestPayload): Promise<AuthResponseData> {
+  const { data } = await apiClient.post<ApiResponsePayload<AuthResponseData>>(
+    '/auth/verify-otp',
+    payload,
+  );
+  return data.data;
+}
+
+export async function resendOtpApi(
+  payload: ResendOtpRequestPayload,
+): Promise<LoginChallengeResponseData> {
+  const { data } = await apiClient.post<ApiResponsePayload<LoginChallengeResponseData>>(
+    '/auth/resend-otp',
     payload,
   );
   return data.data;

@@ -17,7 +17,10 @@ import {
   mapApiUserToFrontendUser,
   refreshApi,
   registerApi,
+  resendOtpApi,
+  verifyOtpApi,
   type ApiUserPreferences,
+  type LoginResponseData,
 } from '@/services/authService';
 import { useThemeStore } from '@/store/useThemeStore';
 
@@ -32,6 +35,19 @@ function applyAuthPreferences(
   }
 }
 
+function isOtpChallengeResponse(
+  data: LoginResponseData,
+): data is Extract<LoginResponseData, { otpRequired: true }> {
+  return 'otpRequired' in data && data.otpRequired === true;
+}
+
+export interface PendingOtpSession {
+  otpToken: string;
+  email: string;
+  expiresInSeconds: number;
+  portal: 'staff' | 'employee';
+}
+
 // ─── Store shape ─────────────────────────────────────────────────────────────
 export interface AuthState {
   user: User | null;
@@ -40,6 +56,7 @@ export interface AuthState {
   isLoading: boolean;
   isInitializing: boolean;
   error: string | null;
+  pendingOtp: PendingOtpSession | null;
 
   // Session Timeout State (in-memory)
   sessionTimeoutDuration: number;
@@ -53,7 +70,10 @@ export interface AuthState {
     email: string;
     password: string;
     rememberMe?: boolean;
-  }) => Promise<{ success: boolean; error?: string }>;
+  }) => Promise<{ success: boolean; otpRequired?: boolean; error?: string }>;
+  verifyOtp: (otp: string) => Promise<{ success: boolean; error?: string }>;
+  resendOtp: () => Promise<{ success: boolean; error?: string }>;
+  clearPendingOtp: () => void;
   register: (data: RegisterFormData) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   clearError: () => void;
@@ -79,6 +99,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   isLoading: false,
   isInitializing: false,
   error: null,
+  pendingOtp: null,
 
   sessionTimeoutDuration: DEFAULT_SESSION_TIMEOUT_MS,
   lastActivity: Date.now(),
@@ -128,6 +149,20 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         rememberMe: credentials.rememberMe,
       });
 
+      if (isOtpChallengeResponse(responseData)) {
+        set({
+          pendingOtp: {
+            otpToken: responseData.otpToken,
+            email: responseData.email,
+            expiresInSeconds: responseData.expiresInSeconds,
+            portal: 'staff',
+          },
+          isLoading: false,
+          error: null,
+        });
+        return true;
+      }
+
       setAccessToken(responseData.accessToken);
       const mappedUser = mapApiUserToFrontendUser(responseData.user);
 
@@ -142,6 +177,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         isAuthenticated: true,
         isLoading: false,
         error: null,
+        pendingOtp: null,
         isSessionExpired: false,
         lastActivity: Date.now(),
       });
@@ -173,6 +209,20 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         rememberMe: credentials.rememberMe,
       });
 
+      if (isOtpChallengeResponse(responseData)) {
+        set({
+          pendingOtp: {
+            otpToken: responseData.otpToken,
+            email: responseData.email,
+            expiresInSeconds: responseData.expiresInSeconds,
+            portal: 'employee',
+          },
+          isLoading: false,
+          error: null,
+        });
+        return { success: true, otpRequired: true };
+      }
+
       setAccessToken(responseData.accessToken);
       const mappedUser = mapApiUserToFrontendUser(responseData.user);
 
@@ -187,6 +237,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         isAuthenticated: true,
         isLoading: false,
         error: null,
+        pendingOtp: null,
         isSessionExpired: false,
         lastActivity: Date.now(),
       });
@@ -203,6 +254,89 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       });
       return { success: false, error: message };
     }
+  },
+
+  verifyOtp: async (otp: string) => {
+    const pendingOtp = get().pendingOtp;
+    if (!pendingOtp) {
+      return { success: false, error: 'OTP session expired. Please sign in again.' };
+    }
+
+    set({ isLoading: true, error: null });
+
+    try {
+      const responseData = await verifyOtpApi({
+        otpToken: pendingOtp.otpToken,
+        otp: otp.trim(),
+      });
+
+      setAccessToken(responseData.accessToken);
+      const mappedUser = mapApiUserToFrontendUser(responseData.user);
+
+      applyAuthPreferences(
+        responseData.preferences ?? responseData.user.preferences,
+        get().setSessionTimeoutDuration,
+      );
+
+      set({
+        user: mappedUser,
+        accessToken: responseData.accessToken,
+        isAuthenticated: true,
+        isLoading: false,
+        error: null,
+        pendingOtp: null,
+        isSessionExpired: false,
+        lastActivity: Date.now(),
+      });
+
+      return { success: true };
+    } catch (error) {
+      const message = extractApiErrorMessage(error, 'Invalid OTP code. Please try again.');
+      set({
+        isLoading: false,
+        error: message,
+      });
+      return { success: false, error: message };
+    }
+  },
+
+  resendOtp: async () => {
+    const pendingOtp = get().pendingOtp;
+    if (!pendingOtp) {
+      return { success: false, error: 'OTP session expired. Please sign in again.' };
+    }
+
+    set({ isLoading: true, error: null });
+
+    try {
+      const responseData = await resendOtpApi({
+        otpToken: pendingOtp.otpToken,
+      });
+
+      set({
+        pendingOtp: {
+          ...pendingOtp,
+          otpToken: responseData.otpToken,
+          email: responseData.email,
+          expiresInSeconds: responseData.expiresInSeconds,
+        },
+        isLoading: false,
+        error: null,
+      });
+
+      return { success: true };
+    } catch (error) {
+      const message = extractApiErrorMessage(error, 'Unable to resend OTP. Please try again.');
+      set({
+        isLoading: false,
+        error: message,
+      });
+      return { success: false, error: message };
+    }
+  },
+
+  clearPendingOtp: () => {
+    set({ pendingOtp: null, error: null });
   },
 
   register: async (data: RegisterFormData) => {

@@ -46,10 +46,32 @@ export function useLoginMutation() {
   return useMutation({
     mutationFn: (credentials: LoginFormData) => login(credentials),
     onSuccess: (success) => {
-      if (success) {
+      if (success && !useAuthStore.getState().pendingOtp) {
         void queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEYS.me });
       }
     },
+  });
+}
+
+export function useVerifyOtpMutation() {
+  const verifyOtp = useAuthStore((state) => state.verifyOtp);
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (otp: string) => verifyOtp(otp),
+    onSuccess: (result) => {
+      if (result.success) {
+        void queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEYS.me });
+      }
+    },
+  });
+}
+
+export function useResendOtpMutation() {
+  const resendOtp = useAuthStore((state) => state.resendOtp);
+
+  return useMutation({
+    mutationFn: () => resendOtp(),
   });
 }
 

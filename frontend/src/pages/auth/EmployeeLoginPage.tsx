@@ -77,6 +77,14 @@ export const EmployeeLoginPage: React.FC = () => {
       return;
     }
 
+    if (result.otpRequired) {
+      toast.success('Verification code sent to your email.');
+      void navigate('/verify-otp', {
+        state: { from: locationState?.from, portal: 'employee' },
+      });
+      return;
+    }
+
     toast.success(
       translateAuth(EMPLOYEE_LOGIN_PAGE_CONSTANTS.I18N_KEYS.TOAST_LOGIN_SUCCESS, {
         defaultValue: EMPLOYEE_LOGIN_PAGE_CONSTANTS.TOAST.LOGIN_SUCCESS,
