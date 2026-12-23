@@ -171,7 +171,7 @@ export const EmployeeLoginPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Remember Me */}
+        {/* Remember Me & Forgot Password */}
         <div className="flex items-center justify-between text-xs pt-0.5">
           <label className="flex items-center gap-1.5 cursor-pointer text-gray-600">
             <input
@@ -183,6 +183,12 @@ export const EmployeeLoginPage: React.FC = () => {
               {EMPLOYEE_LOGIN_PAGE_CONSTANTS.FORM.REMEMBER_ME}
             </span>
           </label>
+          <Link
+            to="/forgot-password"
+            className="text-[#155DFC] hover:text-[#0D4ECC] font-medium hover:underline text-xs"
+          >
+            Forgot password?
+          </Link>
         </div>
 
         {/* Submit Button */}

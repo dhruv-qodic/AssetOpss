@@ -49,6 +49,8 @@ export interface IUser extends Document {
   isActive: boolean;
   preferences: IUserPreferences;
   refreshTokenHash?: string | null;
+  resetPasswordTokenHash?: string | null;
+  resetPasswordExpiresAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
@@ -185,6 +187,16 @@ const userSchema = new Schema<IUser>(
       select: false,
       default: null,
     },
+    resetPasswordTokenHash: {
+      type: String,
+      select: false,
+      default: null,
+    },
+    resetPasswordExpiresAt: {
+      type: Date,
+      select: false,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -231,6 +243,8 @@ userSchema.set('toJSON', {
     delete obj._id;
     delete obj.passwordHash;
     delete obj.refreshTokenHash;
+    delete obj.resetPasswordTokenHash;
+    delete obj.resetPasswordExpiresAt;
     return obj;
   },
 });

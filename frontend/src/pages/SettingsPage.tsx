@@ -25,6 +25,7 @@ const LanguageTabPanel = lazy(() => import('@/components/settings/LanguageTabPan
 const CurrencyTabPanel = lazy(() => import('@/components/settings/CurrencyTabPanel'));
 const DateFormatTabPanel = lazy(() => import('@/components/settings/DateFormatTabPanel'));
 const SecurityTabPanel = lazy(() => import('@/components/settings/SecurityTabPanel'));
+const ChangePasswordCard = lazy(() => import('@/components/settings/ChangePasswordCard'));
 
 /**
  * @description: Main Settings management page for AssetOps application
@@ -192,6 +193,7 @@ export function SettingsPage() {
               {activeTab === 'currency' && <CurrencyTabPanel />}
               {activeTab === 'dateFormat' && <DateFormatTabPanel />}
               {activeTab === 'security' && <SecurityTabPanel />}
+              {activeTab === 'changePassword' && <ChangePasswordCard />}
             </Suspense>
           </div>
         </div>
