@@ -8,8 +8,10 @@ import {
   ForgotPasswordInput,
   LoginInput,
   RegisterInput,
+  ResendOtpInput,
   ResetPasswordInput,
   UpdateProfileInput,
+  VerifyOtpInput,
 } from './auth.validation';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
@@ -48,6 +50,19 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   const payload = req.body as LoginInput;
   const result = await authService.loginUser(payload);
 
+  res.status(200).json(
+    new ApiResponse(
+      200,
+      result,
+      'OTP sent to your registered email address.',
+    ),
+  );
+});
+
+export const verifyOtp = asyncHandler(async (req: Request, res: Response) => {
+  const payload = req.body as VerifyOtpInput;
+  const result = await authService.verifyLoginOtp(payload);
+
   res.cookie(
     REFRESH_COOKIE_NAME,
     result.refreshToken,
@@ -63,6 +78,19 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
         preferences: result.preferences,
       },
       'Logged in successfully.',
+    ),
+  );
+});
+
+export const resendOtp = asyncHandler(async (req: Request, res: Response) => {
+  const payload = req.body as ResendOtpInput;
+  const result = await authService.resendLoginOtp(payload);
+
+  res.status(200).json(
+    new ApiResponse(
+      200,
+      result,
+      'A new OTP has been sent to your registered email address.',
     ),
   );
 });

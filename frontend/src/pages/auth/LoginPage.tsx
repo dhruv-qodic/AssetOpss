@@ -69,6 +69,14 @@ function LoginPage() {
       return;
     }
 
+    if (useAuthStore.getState().pendingOtp) {
+      toast.success('Verification code sent to your email.');
+      void navigate('/verify-otp', {
+        state: { from: locationState?.from, portal: 'staff' },
+      });
+      return;
+    }
+
     toast.success(
       translateAuth(LOGIN_PAGE_CONSTANTS.I18N_KEYS.TOAST_LOGIN_SUCCESS, {
         defaultValue: LOGIN_PAGE_CONSTANTS.TOAST.LOGIN_SUCCESS,

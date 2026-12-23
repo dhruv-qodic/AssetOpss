@@ -7,13 +7,17 @@ import {
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
+  resendOtpSchema,
   resetPasswordSchema,
+  verifyOtpSchema,
 } from './auth.validation';
 
 const router = Router();
 
 router.post('/register', validate({ body: registerSchema }), authController.register);
 router.post('/login', validate({ body: loginSchema }), authController.login);
+router.post('/verify-otp', validate({ body: verifyOtpSchema }), authController.verifyOtp);
+router.post('/resend-otp', validate({ body: resendOtpSchema }), authController.resendOtp);
 router.post('/refresh', authController.refresh);
 router.post('/logout', verifyJWT, authController.logout);
 router.get('/me', verifyJWT, authController.getMe);

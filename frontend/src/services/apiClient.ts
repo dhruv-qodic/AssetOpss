@@ -40,6 +40,8 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
 
 const AUTH_BYPASS_PATHS = [
   '/auth/login',
+  '/auth/verify-otp',
+  '/auth/resend-otp',
   '/auth/register',
   '/auth/refresh',
   '/auth/logout',

@@ -7,6 +7,22 @@ interface SendPasswordResetEmailParams {
   resetUrl: string;
 }
 
+interface SendLoginOtpEmailParams {
+  to: string;
+  fullName: string;
+  otp: string;
+  expiresInMinutes: number;
+}
+
+interface DeliverEmailParams {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  devLogLabel: string;
+  devLogValue: string;
+}
+
 let cachedTransporter: Transporter | null = null;
 
 function isSmtpConfigured(): boolean {
@@ -44,6 +60,51 @@ async function getTransporter(): Promise<{ transporter: Transporter; isTestAccou
     },
   });
   return { transporter: cachedTransporter, isTestAccount: true };
+}
+
+async function deliverEmail({
+  to,
+  subject,
+  text,
+  html,
+  devLogLabel,
+  devLogValue,
+}: DeliverEmailParams): Promise<void> {
+  try {
+    const { transporter, isTestAccount } = await getTransporter();
+    const fromAddress =
+      isSmtpConfigured() &&
+      (!env.SMTP_FROM || env.SMTP_FROM === 'AssetOps <noreply@assetops.local>')
+        ? `AssetOps Support <${env.SMTP_USER}>`
+        : env.SMTP_FROM || 'AssetOps <noreply@assetops.local>';
+
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to,
+      subject,
+      text,
+      html,
+    });
+
+    if (isTestAccount) {
+      const previewUrl = nodemailer.getTestMessageUrl(info);
+      console.info(`[Email:Dev] ${devLogLabel} for ${to}: ${devLogValue}`);
+      if (previewUrl) {
+        console.info(`[Email:Dev] Ethereal preview URL: ${previewUrl}`);
+      }
+    } else {
+      console.info(`[Email:SMTP] ${devLogLabel} email sent to ${to} (messageId: ${info.messageId})`);
+    }
+  } catch (error) {
+    if (env.NODE_ENV !== 'production' && !isSmtpConfigured()) {
+      // If offline in dev and Ethereal is unreachable, still log the value so local testing works
+      console.warn(`[Email:Dev] Could not reach Ethereal SMTP (${(error as Error).message}).`);
+      console.info(`[Email:Dev] ${devLogLabel} for ${to}: ${devLogValue}`);
+      return;
+    }
+    console.error(`[Email:SMTP] Failed to send ${devLogLabel} email to ${to}:`, (error as Error).message);
+    throw error;
+  }
 }
 
 /**
@@ -95,39 +156,65 @@ export async function sendPasswordResetEmail({
     </div>
   `;
 
-  try {
-    const { transporter, isTestAccount } = await getTransporter();
-    const fromAddress =
-      isSmtpConfigured() &&
-      (!env.SMTP_FROM || env.SMTP_FROM === 'AssetOps <noreply@assetops.local>')
-        ? `AssetOps Support <${env.SMTP_USER}>`
-        : env.SMTP_FROM || 'AssetOps <noreply@assetops.local>';
+  await deliverEmail({
+    to,
+    subject,
+    text,
+    html,
+    devLogLabel: 'Password reset link',
+    devLogValue: resetUrl,
+  });
+}
 
-    const info = await transporter.sendMail({
-      from: fromAddress,
-      to,
-      subject,
-      text,
-      html,
-    });
+/**
+ * Send a 6-digit login verification OTP to the user's email address.
+ * Uses configured SMTP settings, or falls back to Ethereal/console logging in development.
+ */
+export async function sendLoginOtpEmail({
+  to,
+  fullName,
+  otp,
+  expiresInMinutes,
+}: SendLoginOtpEmailParams): Promise<void> {
+  const subject = `${otp} is your AssetOps login verification code`;
+  const text = [
+    `Hi ${fullName || 'there'},`,
+    '',
+    `Your AssetOps one-time verification code is: ${otp}`,
+    `This code expires in ${expiresInMinutes} minutes.`,
+    '',
+    'If you did not attempt to sign in, please ignore this email and consider changing your password.',
+  ].join('\n');
 
-    if (isTestAccount) {
-      const previewUrl = nodemailer.getTestMessageUrl(info);
-      console.info(`[Email:Dev] Password reset link for ${to}: ${resetUrl}`);
-      if (previewUrl) {
-        console.info(`[Email:Dev] Ethereal preview URL: ${previewUrl}`);
-      }
-    } else {
-      console.info(`[Email:SMTP] Password reset email sent to ${to} (messageId: ${info.messageId})`);
-    }
-  } catch (error) {
-    if (env.NODE_ENV !== 'production' && !isSmtpConfigured()) {
-      // If offline in dev and Ethereal is unreachable, still log the reset URL so local testing works
-      console.warn(`[Email:Dev] Could not reach Ethereal SMTP (${(error as Error).message}).`);
-      console.info(`[Email:Dev] Password reset link for ${to}: ${resetUrl}`);
-      return;
-    }
-    console.error(`[Email:SMTP] Failed to send password reset email to ${to}:`, (error as Error).message);
-    throw error;
-  }
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #0f172a;">
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px;">
+        <h2 style="margin: 0 0 12px; font-size: 20px; color: #0f172a;">Verify your sign-in</h2>
+        <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #475569;">
+          Hi ${fullName || 'there'},
+        </p>
+        <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+          Enter the following one-time verification code to complete your AssetOps login. This code expires in <strong>${expiresInMinutes} minutes</strong>.
+        </p>
+        <div style="margin: 24px 0; text-align: center;">
+          <span style="display: inline-block; background: #f8fafc; border: 1px solid #cbd5e1; color: #0f172a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 28px; letter-spacing: 8px; padding: 14px 24px; border-radius: 10px;">
+            ${otp}
+          </span>
+        </div>
+        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+        <p style="margin: 0; font-size: 12px; color: #94a3b8;">
+          If you didn't attempt to sign in, you can safely ignore this email.
+        </p>
+      </div>
+    </div>
+  `;
+
+  await deliverEmail({
+    to,
+    subject,
+    text,
+    html,
+    devLogLabel: 'Login OTP',
+    devLogValue: otp,
+  });
 }

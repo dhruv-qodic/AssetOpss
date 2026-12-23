@@ -4,15 +4,23 @@ import { AUDIT_ENTITY_TYPE } from '../../constants/statuses';
 import { AuditLog } from '../../models/AuditLog.model';
 import { IUser, User } from '../../models/User.model';
 import { ApiError } from '../../utils/ApiError';
-import { sendPasswordResetEmail } from '../../utils/email';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../../utils/jwt';
+import { sendLoginOtpEmail, sendPasswordResetEmail } from '../../utils/email';
+import {
+  signAccessToken,
+  signOtpChallengeToken,
+  signRefreshToken,
+  verifyOtpChallengeToken,
+  verifyRefreshToken,
+} from '../../utils/jwt';
 import {
   ChangePasswordInput,
   ForgotPasswordInput,
   LoginInput,
   RegisterInput,
+  ResendOtpInput,
   ResetPasswordInput,
   UpdateProfileInput,
+  VerifyOtpInput,
 } from './auth.validation';
 
 function hashToken(token: string): string {
@@ -92,6 +100,57 @@ export async function registerUser(input: RegisterInput) {
   };
 }
 
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
+
+function generateNumericOtp(): string {
+  return crypto.randomInt(100000, 1000000).toString();
+}
+
+function maskEmail(email: string): string {
+  const [localPart, domain] = email.split('@');
+  if (!localPart || !domain) return email;
+  if (localPart.length <= 2) {
+    return `${localPart[0] ?? '*'}***@${domain}`;
+  }
+  return `${localPart[0]}***${localPart[localPart.length - 1]}@${domain}`;
+}
+
+function verifyHashConstantTime(plainValue: string, expectedHash: string): boolean {
+  const actualBuf = Buffer.from(hashToken(plainValue), 'hex');
+  const expectedBuf = Buffer.from(expectedHash, 'hex');
+  if (actualBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+async function issueLoginOtpChallenge(user: IUser, rememberMe: boolean) {
+  const otp = generateNumericOtp();
+  user.loginOtpHash = hashToken(otp);
+  user.loginOtpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+  user.loginOtpAttempts = 0;
+  user.loginOtpLastSentAt = new Date();
+  await user.save();
+
+  await sendLoginOtpEmail({
+    to: user.email,
+    fullName: user.fullName,
+    otp,
+    expiresInMinutes: OTP_TTL_MS / (60 * 1000),
+  });
+
+  const otpToken = signOtpChallengeToken(String(user._id), rememberMe);
+
+  return {
+    otpRequired: true as const,
+    otpToken,
+    email: maskEmail(user.email),
+    expiresInSeconds: OTP_TTL_MS / 1000,
+  };
+}
+
 export async function loginUser(input: LoginInput) {
   const identifier = input.email.trim();
   const user = await User.findOne({
@@ -114,15 +173,108 @@ export async function loginUser(input: LoginInput) {
     throw new ApiError(401, 'Invalid email/employee code or password.');
   }
 
+  return issueLoginOtpChallenge(user, Boolean(input.rememberMe));
+}
+
+export async function verifyLoginOtp(input: VerifyOtpInput) {
+  let decoded;
+  try {
+    decoded = verifyOtpChallengeToken(input.otpToken);
+  } catch {
+    throw new ApiError(401, 'OTP session has expired. Please sign in again.');
+  }
+
+  if (decoded.type !== 'otp_challenge') {
+    throw new ApiError(401, 'Invalid OTP session token.');
+  }
+
+  const user = await User.findById(decoded.sub).select(
+    '+loginOtpHash +loginOtpExpiresAt +loginOtpAttempts',
+  );
+
+  if (!user) {
+    throw new ApiError(401, 'Invalid OTP session.');
+  }
+
+  if (!user.isActive) {
+    throw new ApiError(403, 'Your account has been deactivated. Please contact an administrator.');
+  }
+
+  if (!user.loginOtpHash || !user.loginOtpExpiresAt || user.loginOtpExpiresAt <= new Date()) {
+    throw new ApiError(400, 'OTP has expired or is no longer valid. Please request a new code.');
+  }
+
+  const attempts = user.loginOtpAttempts ?? 0;
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    user.loginOtpHash = null;
+    user.loginOtpExpiresAt = null;
+    user.loginOtpAttempts = 0;
+    await user.save();
+    throw new ApiError(429, 'Too many failed OTP attempts. Please sign in again.');
+  }
+
+  const isOtpValid = verifyHashConstantTime(input.otp.trim(), user.loginOtpHash);
+  if (!isOtpValid) {
+    user.loginOtpAttempts = attempts + 1;
+    await user.save();
+    throw new ApiError(400, 'Invalid OTP code. Please check and try again.');
+  }
+
+  user.loginOtpHash = null;
+  user.loginOtpExpiresAt = null;
+  user.loginOtpAttempts = 0;
+  user.loginOtpLastSentAt = null;
+
   const { accessToken, refreshToken } = await createTokensForUser(user);
+
+  await AuditLog.create({
+    actorId: user._id,
+    actorRole: user.role,
+    actionType: 'USER_LOGGED_IN',
+    entityType: AUDIT_ENTITY_TYPE.PROFILE,
+    entityId: user._id,
+    summary: `Verified OTP and logged in as ${user.fullName} (${user.email})`,
+    metadata: { role: user.role, email: user.email },
+  });
 
   return {
     accessToken,
     refreshToken,
-    rememberMe: input.rememberMe,
+    rememberMe: decoded.rememberMe,
     user: user.toJSON(),
     preferences: user.preferences,
   };
+}
+
+export async function resendLoginOtp(input: ResendOtpInput) {
+  let decoded;
+  try {
+    decoded = verifyOtpChallengeToken(input.otpToken);
+  } catch {
+    throw new ApiError(401, 'OTP session has expired. Please sign in again.');
+  }
+
+  if (decoded.type !== 'otp_challenge') {
+    throw new ApiError(401, 'Invalid OTP session token.');
+  }
+
+  const user = await User.findById(decoded.sub).select('+loginOtpLastSentAt');
+  if (!user) {
+    throw new ApiError(401, 'Invalid OTP session.');
+  }
+
+  if (!user.isActive) {
+    throw new ApiError(403, 'Your account has been deactivated. Please contact an administrator.');
+  }
+
+  if (
+    user.loginOtpLastSentAt &&
+    Date.now() - user.loginOtpLastSentAt.getTime() < OTP_RESEND_COOLDOWN_MS
+  ) {
+    throw new ApiError(429, 'Please wait a moment before requesting a new OTP code.');
+  }
+
+  return issueLoginOtpChallenge(user, decoded.rememberMe);
 }
 
 export async function refreshAccessToken(token: string | undefined) {

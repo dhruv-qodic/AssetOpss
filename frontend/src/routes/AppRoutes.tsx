@@ -26,6 +26,7 @@ const ReportsPage = lazy(() => import('@/pages/ReportsPage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
 const OrganizationListPage = lazy(() => import('@/pages/OrganizationListPage'));
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
+const VerifyOtpPage = lazy(() => import('@/pages/auth/VerifyOtpPage'));
 const RegisterPage = lazy(() => import('@/pages/auth/RegisterPage'));
 const EmployeeLoginPage = lazy(() => import('@/pages/auth/EmployeeLoginPage'));
 const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
@@ -93,9 +94,10 @@ function AppRoutes() {
     >
       <Suspense fallback={<SuspenseLoader fullScreen message="Loading AssetOps..." />}>
         <Routes>
-          {/* Public Only Routes: /login, /register, /forgot-password, /employee/login */}
+          {/* Public Only Routes: /login, /verify-otp, /register, /forgot-password, /employee/login */}
           <Route element={<PublicOnlyRoute />}>
             <Route path="/login" element={renderPage(<LoginPage />, 'Login', false)} />
+            <Route path="/verify-otp" element={renderPage(<VerifyOtpPage />, 'Verify OTP', false)} />
             <Route path="/register" element={renderPage(<RegisterPage />, 'Register', false)} />
             <Route
               path="/forgot-password"
