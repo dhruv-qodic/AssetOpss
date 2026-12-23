@@ -7,7 +7,13 @@ import type {
 } from '@/store/useThemeStore';
 
 export type SettingsTab =
-  'appearance' | 'language' | 'currency' | 'dateFormat' | 'organization' | 'security';
+  | 'appearance'
+  | 'language'
+  | 'currency'
+  | 'dateFormat'
+  | 'organization'
+  | 'security'
+  | 'changePassword';
 
 export interface SettingsTabDefinition {
   id: SettingsTab;

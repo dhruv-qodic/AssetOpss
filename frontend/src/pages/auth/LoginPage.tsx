@@ -164,17 +164,14 @@ function LoginPage() {
               })}
             </span>
           </label>
-          <a
-            href="#forgot"
-            onClick={(event) => {
-              event.preventDefault();
-            }}
+          <Link
+            to="/forgot-password"
             className="text-[#155DFC] hover:text-[#0D4ECC] font-medium hover:underline text-xs"
           >
             {translateAuth(LOGIN_PAGE_CONSTANTS.I18N_KEYS.FORGOT_PASSWORD, {
               defaultValue: LOGIN_PAGE_CONSTANTS.FORM.FORGOT_PASSWORD,
             })}
-          </a>
+          </Link>
         </div>
 
         {/* Sign In Button with Icon & State */}

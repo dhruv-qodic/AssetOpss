@@ -28,6 +28,8 @@ const OrganizationListPage = lazy(() => import('@/pages/OrganizationListPage'));
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('@/pages/auth/RegisterPage'));
 const EmployeeLoginPage = lazy(() => import('@/pages/auth/EmployeeLoginPage'));
+const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('@/pages/auth/ResetPasswordPage'));
 const EmployeeDashboardPage = lazy(() => import('@/pages/employee/EmployeeDashboardPage'));
 const EmployeeMyAssetsPage = lazy(() => import('@/pages/employee/EmployeeMyAssetsPage'));
 const EmployeeRequestsPage = lazy(() => import('@/pages/employee/EmployeeRequestsPage'));
@@ -91,16 +93,26 @@ function AppRoutes() {
     >
       <Suspense fallback={<SuspenseLoader fullScreen message="Loading AssetOps..." />}>
         <Routes>
-          {/* Public Only Routes: /login, /register, /employee/login */}
+          {/* Public Only Routes: /login, /register, /forgot-password, /employee/login */}
           <Route element={<PublicOnlyRoute />}>
             <Route path="/login" element={renderPage(<LoginPage />, 'Login', false)} />
             <Route path="/register" element={renderPage(<RegisterPage />, 'Register', false)} />
+            <Route
+              path="/forgot-password"
+              element={renderPage(<ForgotPasswordPage />, 'Forgot Password', false)}
+            />
             <Route
               path="/employee/login"
               element={renderPage(<EmployeeLoginPage />, 'Employee Login', false)}
             />
             <Route path="/employee-login" element={<Navigate to="/employee/login" replace />} />
           </Route>
+
+          {/* Password Reset Route (accessible via email link regardless of session state) */}
+          <Route
+            path="/reset-password"
+            element={renderPage(<ResetPasswordPage />, 'Reset Password', false)}
+          />
 
           {/* Protected Routes inside Dashboard Layout */}
           <Route element={<ProtectedRoute />}>

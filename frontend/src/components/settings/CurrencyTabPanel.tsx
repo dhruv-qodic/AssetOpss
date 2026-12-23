@@ -118,7 +118,7 @@ export const CurrencyTabPanel: React.FC = () => {
     >
       <div
         data-testid={CURRENCY_TAB_PANEL_CONSTANTS.TEST_ID}
-        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-7 shadow-xs flex flex-col justify-between gap-5 w-full lg:h-[380px]"
+        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-7 shadow-xs flex flex-col justify-between gap-5 w-full lg:min-h-[380px]"
       >
         <SettingsSectionHeader
           icon={Coins}

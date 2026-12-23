@@ -1,10 +1,19 @@
 import crypto from 'crypto';
+import { env } from '../../config/env';
 import { AUDIT_ENTITY_TYPE } from '../../constants/statuses';
 import { AuditLog } from '../../models/AuditLog.model';
 import { IUser, User } from '../../models/User.model';
 import { ApiError } from '../../utils/ApiError';
+import { sendPasswordResetEmail } from '../../utils/email';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../../utils/jwt';
-import { LoginInput, RegisterInput, UpdateProfileInput } from './auth.validation';
+import {
+  ChangePasswordInput,
+  ForgotPasswordInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput,
+  UpdateProfileInput,
+} from './auth.validation';
 
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -190,4 +199,104 @@ export async function updateUserProfile(user: IUser, input: UpdateProfileInput) 
   });
 
   return user.toJSON();
+}
+
+const RESET_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+export async function forgotPassword(input: ForgotPasswordInput): Promise<void> {
+  const email = input.email.trim().toLowerCase();
+  const user = await User.findOne({ email });
+
+  // Always succeed silently if user is not found or inactive to prevent email enumeration
+  if (!user || !user.isActive) {
+    return;
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  user.resetPasswordTokenHash = hashToken(rawToken);
+  user.resetPasswordExpiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+  await user.save();
+
+  const frontendBaseUrl = env.FRONTEND_URL.replace(/\/+$/, '');
+  const resetUrl = `${frontendBaseUrl}/reset-password?token=${rawToken}`;
+
+  await sendPasswordResetEmail({
+    to: user.email,
+    fullName: user.fullName,
+    resetUrl,
+  });
+
+  await AuditLog.create({
+    actorId: user._id,
+    actorRole: user.role,
+    actionType: 'PASSWORD_RESET_REQUESTED',
+    entityType: AUDIT_ENTITY_TYPE.PROFILE,
+    entityId: user._id,
+    summary: `Password reset requested for ${user.email}`,
+    metadata: { email: user.email },
+  });
+}
+
+export async function resetPassword(input: ResetPasswordInput): Promise<void> {
+  const tokenHash = hashToken(input.token.trim());
+  const user = await User.findOne({
+    resetPasswordTokenHash: tokenHash,
+    resetPasswordExpiresAt: { $gt: new Date() },
+  }).select('+passwordHash +resetPasswordTokenHash +resetPasswordExpiresAt');
+
+  if (!user) {
+    throw new ApiError(400, 'Invalid or expired password reset token.');
+  }
+
+  if (!user.isActive) {
+    throw new ApiError(403, 'Your account has been deactivated. Please contact an administrator.');
+  }
+
+  user.passwordHash = input.newPassword;
+  user.resetPasswordTokenHash = null;
+  user.resetPasswordExpiresAt = null;
+  user.refreshTokenHash = null;
+  await user.save();
+
+  await AuditLog.create({
+    actorId: user._id,
+    actorRole: user.role,
+    actionType: 'PASSWORD_RESET_COMPLETED',
+    entityType: AUDIT_ENTITY_TYPE.PROFILE,
+    entityId: user._id,
+    summary: `Password reset completed for ${user.email}`,
+    metadata: { email: user.email },
+  });
+}
+
+export async function changePassword(
+  userId: string,
+  input: ChangePasswordInput,
+): Promise<void> {
+  const user = await User.findById(userId).select('+passwordHash');
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  if (!user.isActive) {
+    throw new ApiError(403, 'Your account has been deactivated. Please contact an administrator.');
+  }
+
+  const isCurrentValid = await user.comparePassword(input.currentPassword);
+  if (!isCurrentValid) {
+    throw new ApiError(400, 'Current password is incorrect.');
+  }
+
+  user.passwordHash = input.newPassword;
+  await user.save();
+
+  await AuditLog.create({
+    actorId: user._id,
+    actorRole: user.role,
+    actionType: 'PASSWORD_CHANGED',
+    entityType: AUDIT_ENTITY_TYPE.PROFILE,
+    entityId: user._id,
+    summary: `Password changed by ${user.fullName}`,
+    metadata: { email: user.email },
+  });
 }

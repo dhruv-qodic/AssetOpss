@@ -3,7 +3,14 @@ import { env } from '../../config/env';
 import { ApiResponse } from '../../utils/ApiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
 import * as authService from './auth.service';
-import { LoginInput, RegisterInput, UpdateProfileInput } from './auth.validation';
+import {
+  ChangePasswordInput,
+  ForgotPasswordInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput,
+  UpdateProfileInput,
+} from './auth.validation';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
 
@@ -111,5 +118,40 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
 
   res.status(200).json(
     new ApiResponse(200, { user: updatedUser }, 'Profile updated successfully.'),
+  );
+});
+
+export const forgotPassword = asyncHandler(async (req: Request, res: Response) => {
+  const payload = req.body as ForgotPasswordInput;
+  await authService.forgotPassword(payload);
+
+  res.status(200).json(
+    new ApiResponse(
+      200,
+      null,
+      'If an account with that email exists, a password reset link has been sent.',
+    ),
+  );
+});
+
+export const resetPassword = asyncHandler(async (req: Request, res: Response) => {
+  const payload = req.body as ResetPasswordInput;
+  await authService.resetPassword(payload);
+
+  res.status(200).json(
+    new ApiResponse(
+      200,
+      null,
+      'Your password has been reset successfully. You can now sign in with your new password.',
+    ),
+  );
+});
+
+export const changePassword = asyncHandler(async (req: Request, res: Response) => {
+  const payload = req.body as ChangePasswordInput;
+  await authService.changePassword(String(req.user!._id), payload);
+
+  res.status(200).json(
+    new ApiResponse(200, null, 'Your password has been changed successfully.'),
   );
 });

@@ -108,3 +108,26 @@ export async function getMeApi(): Promise<{ user: ApiUser; preferences?: ApiUser
   >('/auth/me');
   return data.data;
 }
+
+export async function forgotPasswordApi(email: string): Promise<{ message: string }> {
+  const { data } = await apiClient.post<ApiResponsePayload<null>>('/auth/forgot-password', {
+    email,
+  });
+  return { message: data.message };
+}
+
+export async function resetPasswordApi(payload: {
+  token: string;
+  newPassword: string;
+}): Promise<{ message: string }> {
+  const { data } = await apiClient.post<ApiResponsePayload<null>>('/auth/reset-password', payload);
+  return { message: data.message };
+}
+
+export async function changePasswordApi(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ message: string }> {
+  const { data } = await apiClient.post<ApiResponsePayload<null>>('/auth/change-password', payload);
+  return { message: data.message };
+}
