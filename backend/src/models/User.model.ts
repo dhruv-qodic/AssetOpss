@@ -49,6 +49,12 @@ export interface IUser extends Document {
   isActive: boolean;
   preferences: IUserPreferences;
   refreshTokenHash?: string | null;
+  resetPasswordTokenHash?: string | null;
+  resetPasswordExpiresAt?: Date | null;
+  loginOtpHash?: string | null;
+  loginOtpExpiresAt?: Date | null;
+  loginOtpAttempts?: number;
+  loginOtpLastSentAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
@@ -185,6 +191,36 @@ const userSchema = new Schema<IUser>(
       select: false,
       default: null,
     },
+    resetPasswordTokenHash: {
+      type: String,
+      select: false,
+      default: null,
+    },
+    resetPasswordExpiresAt: {
+      type: Date,
+      select: false,
+      default: null,
+    },
+    loginOtpHash: {
+      type: String,
+      select: false,
+      default: null,
+    },
+    loginOtpExpiresAt: {
+      type: Date,
+      select: false,
+      default: null,
+    },
+    loginOtpAttempts: {
+      type: Number,
+      select: false,
+      default: 0,
+    },
+    loginOtpLastSentAt: {
+      type: Date,
+      select: false,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -231,6 +267,12 @@ userSchema.set('toJSON', {
     delete obj._id;
     delete obj.passwordHash;
     delete obj.refreshTokenHash;
+    delete obj.resetPasswordTokenHash;
+    delete obj.resetPasswordExpiresAt;
+    delete obj.loginOtpHash;
+    delete obj.loginOtpExpiresAt;
+    delete obj.loginOtpAttempts;
+    delete obj.loginOtpLastSentAt;
     return obj;
   },
 });

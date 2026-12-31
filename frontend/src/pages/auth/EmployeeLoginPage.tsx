@@ -77,6 +77,14 @@ export const EmployeeLoginPage: React.FC = () => {
       return;
     }
 
+    if (result.otpRequired) {
+      toast.success('Verification code sent to your email.');
+      void navigate('/verify-otp', {
+        state: { from: locationState?.from, portal: 'employee' },
+      });
+      return;
+    }
+
     toast.success(
       translateAuth(EMPLOYEE_LOGIN_PAGE_CONSTANTS.I18N_KEYS.TOAST_LOGIN_SUCCESS, {
         defaultValue: EMPLOYEE_LOGIN_PAGE_CONSTANTS.TOAST.LOGIN_SUCCESS,
@@ -171,7 +179,7 @@ export const EmployeeLoginPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Remember Me */}
+        {/* Remember Me & Forgot Password */}
         <div className="flex items-center justify-between text-xs pt-0.5">
           <label className="flex items-center gap-1.5 cursor-pointer text-gray-600">
             <input
@@ -183,6 +191,12 @@ export const EmployeeLoginPage: React.FC = () => {
               {EMPLOYEE_LOGIN_PAGE_CONSTANTS.FORM.REMEMBER_ME}
             </span>
           </label>
+          <Link
+            to="/forgot-password"
+            className="text-[#155DFC] hover:text-[#0D4ECC] font-medium hover:underline text-xs"
+          >
+            Forgot password?
+          </Link>
         </div>
 
         {/* Submit Button */}

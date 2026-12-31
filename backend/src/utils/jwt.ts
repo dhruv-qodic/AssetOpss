@@ -13,6 +13,12 @@ export interface RefreshTokenPayload {
   type: 'refresh';
 }
 
+export interface OtpChallengeTokenPayload {
+  sub: string;
+  type: 'otp_challenge';
+  rememberMe: boolean;
+}
+
 export function signAccessToken(payload: AccessTokenPayload): string {
   const options: SignOptions = {
     expiresIn: env.JWT_ACCESS_EXPIRES_IN as SignOptions['expiresIn'],
@@ -34,4 +40,17 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
 
 export function verifyRefreshToken(token: string): RefreshTokenPayload {
   return jwt.verify(token, env.JWT_REFRESH_SECRET) as RefreshTokenPayload;
+}
+
+export function signOtpChallengeToken(userId: string, rememberMe: boolean): string {
+  const payload: OtpChallengeTokenPayload = {
+    sub: userId,
+    type: 'otp_challenge',
+    rememberMe,
+  };
+  return jwt.sign(payload, env.JWT_ACCESS_SECRET, { expiresIn: '10m' });
+}
+
+export function verifyOtpChallengeToken(token: string): OtpChallengeTokenPayload {
+  return jwt.verify(token, env.JWT_ACCESS_SECRET) as OtpChallengeTokenPayload;
 }

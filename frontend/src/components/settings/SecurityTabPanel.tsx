@@ -167,7 +167,7 @@ export const SecurityTabPanel: React.FC = () => {
     >
       <div
         data-testid={SECURITY_TAB_PANEL_CONSTANTS.TEST_IDS.SECTION}
-        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-7 shadow-xs flex flex-col justify-between gap-3 w-full lg:h-[380px]"
+        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-7 shadow-xs flex flex-col justify-between gap-4 w-full lg:min-h-[380px]"
       >
         <SettingsSectionHeader
           icon={ShieldCheck}
@@ -246,7 +246,7 @@ export const SecurityTabPanel: React.FC = () => {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
             {SESSION_TIMEOUT_OPTIONS.map((option) => {
               const isSelected = activeMinutes === option.minutes;
               return (

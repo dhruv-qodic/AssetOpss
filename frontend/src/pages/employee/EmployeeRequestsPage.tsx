@@ -1,9 +1,10 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { FileText, Plus, Clock, CheckCircle2, Laptop, ShieldCheck, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useEmployeePortalStore } from '@/store/useEmployeePortalStore';
+import { extractApiErrorMessage } from '@/services/apiClient';
 import { useThemeStore } from '@/store/useThemeStore';
 import { THEME_COLORS } from '@/constant/theme';
 import type {
@@ -84,9 +85,19 @@ const SparklineCurve: React.FC<{
  */
 export default function EmployeeRequestsPage() {
   const user = useAuthStore((state) => state.user);
+  const accessToken = useAuthStore((state) => state.accessToken);
   const requests = useEmployeePortalStore((state) => state.requests);
+  const hasFetchedRequests = useEmployeePortalStore((state) => state.hasFetchedRequests);
+  const isLoadingRequests = useEmployeePortalStore((state) => state.isLoadingRequests);
+  const fetchMyRequests = useEmployeePortalStore((state) => state.fetchMyRequests);
   const openRequestModal = useEmployeePortalStore((state) => state.openRequestModal);
   const deleteRequest = useEmployeePortalStore((state) => state.deleteRequest);
+
+  useEffect(() => {
+    if (accessToken && !hasFetchedRequests && !isLoadingRequests) {
+      void fetchMyRequests();
+    }
+  }, [accessToken, hasFetchedRequests, isLoadingRequests, fetchMyRequests]);
   const themeColor = useThemeStore((state) => state.themeColor);
 
   const currentThemeColorHex = useMemo(() => {
@@ -133,15 +144,19 @@ export default function EmployeeRequestsPage() {
    * @description: Confirm deletion of selected request and show toast notification
    * @returns {void}
    */
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!requestToDelete) return;
     const req = requestToDelete;
-    deleteRequest(req.id);
     const isIssue = req.workflowMode === 'REPORT_ISSUE' || req.type === 'MAINTENANCE';
-    toast.success(EMPLOYEE_REQUESTS_PAGE_CONSTANTS.TOAST.DELETE_SUCCESS(isIssue, req.requestId));
-    setRequestToDelete(null);
-    if (selectedRequestForDetails?.id === req.id) {
-      setSelectedRequestForDetails(null);
+    try {
+      await deleteRequest(req.id);
+      toast.success(EMPLOYEE_REQUESTS_PAGE_CONSTANTS.TOAST.DELETE_SUCCESS(isIssue, req.requestId));
+      setRequestToDelete(null);
+      if (selectedRequestForDetails?.id === req.id) {
+        setSelectedRequestForDetails(null);
+      }
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to delete request.'));
     }
   };
 

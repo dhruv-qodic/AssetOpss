@@ -1,6 +1,7 @@
 import type { Asset } from '@/types/asset';
 import type { User } from '@/types/auth';
 import { useAssetStore } from '@/store/useAssetStore';
+import { useEmployeePortalStore } from '@/store/useEmployeePortalStore';
 import { useEmployeeStore } from '@/store/useEmployeeStore';
 
 /**
@@ -11,6 +12,13 @@ import { useEmployeeStore } from '@/store/useEmployeeStore';
  */
 export function getAssetsForEmployee(user: User | null, overrideAssets?: Asset[]): Asset[] {
   if (!user) return [];
+
+  if (!overrideAssets) {
+    const portalMyAssets = useEmployeePortalStore.getState().myAssets;
+    if (portalMyAssets.length > 0) {
+      return portalMyAssets;
+    }
+  }
 
   const allAssets = overrideAssets || useAssetStore.getState().assets;
   const cleanEmail = user.email ? user.email.trim().toLowerCase() : '';

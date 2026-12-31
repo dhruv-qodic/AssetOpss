@@ -35,6 +35,7 @@ import { useAssetStore } from '@/store/useAssetStore';
 import { useEmployeeStore } from '@/store/useEmployeeStore';
 import { useMaintenanceStore } from '@/store/useMaintenanceStore';
 import { formatDate } from '@/utils/date';
+import { extractApiErrorMessage } from '@/services/apiClient';
 import { toast } from 'sonner';
 import {
   ADMIN_ACTION_TABS,
@@ -74,7 +75,7 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
   onClose,
 }) => {
   const { t: translateRequest } = useTranslation('request');
-  const { markAsReviewed, markActionTaken, markAsResolved, rejectRequest } =
+  const { requests, markAsReviewed, markActionTaken, markAsResolved, rejectRequest } =
     useEmployeePortalStore();
   const currentUser = useAuthStore((state) => state.user);
   const maintenanceTickets = useMaintenanceStore((state) => state.tickets);
@@ -87,8 +88,11 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
   const [activeActionTab, setActiveActionTab] = useState<AdminActionTab>(
     ADMIN_ACTION_TABS.OVERVIEW,
   );
+  const [isUpdating, setIsUpdating] = useState(false);
 
   if (!request || !isOpen) return null;
+
+  const liveRequest = requests.find((r) => r.id === request.id) || request;
 
   const adminActor = {
     name: currentUser?.name
@@ -97,15 +101,46 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
     id: currentUser?.id,
   };
 
-  const isReviewed = isRequestReviewed(request);
-  const isActionTaken = isRequestActionTaken(request);
-  const isResolved = isRequestResolved(request);
-  const isRejected = request.status === REQUEST_STATUS_VALUES.REJECTED || request.isRejected;
+  const isReviewed = isRequestReviewed(liveRequest);
+  const isActionTaken = isRequestActionTaken(liveRequest);
+  const isResolved = isRequestResolved(liveRequest);
+  const isRejected = liveRequest.status === REQUEST_STATUS_VALUES.REJECTED || liveRequest.isRejected;
   const isIssueReport =
-    request.workflowMode === REQUEST_WORKFLOW_MODES.REPORT_ISSUE ||
-    request.type === REQUEST_TYPES.MAINTENANCE;
+    liveRequest.workflowMode === REQUEST_WORKFLOW_MODES.REPORT_ISSUE ||
+    liveRequest.type === REQUEST_TYPES.MAINTENANCE;
   const hasMaintenanceTicket =
-    isIssueReport && hasMaintenanceTicketForRequest(request, maintenanceTickets, allAssets);
+    isIssueReport && hasMaintenanceTicketForRequest(liveRequest, maintenanceTickets, allAssets);
+
+  // Check whether the requested asset is currently allocated to the requesting employee
+  const isRequestedAssetAllocatedToEmployee = (() => {
+    if (isIssueReport) return true;
+    const cleanEmail = liveRequest.employeeEmail?.trim().toLowerCase();
+    const cleanEmpCode = liveRequest.employeeId?.trim().toLowerCase();
+    const cleanEmpUserId = liveRequest.employeeUserId?.trim().toLowerCase();
+    const cleanAssetId = liveRequest.assetId?.trim().toLowerCase();
+
+    const matchingAssets = allAssets.filter((asset) => {
+      if (asset.status !== 'Allocated' || !asset.assignedTo) return false;
+      const assigned = asset.assignedTo;
+      const matchesEmployee =
+        (cleanEmpUserId && assigned.id?.trim().toLowerCase() === cleanEmpUserId) ||
+        (cleanEmail && assigned.email?.trim().toLowerCase() === cleanEmail) ||
+        (cleanEmpCode && assigned.employeeId?.trim().toLowerCase() === cleanEmpCode);
+      if (!matchesEmployee) return false;
+
+      if (cleanAssetId) {
+        return (
+          asset.id.toLowerCase() === cleanAssetId ||
+          asset.assetId.toLowerCase() === cleanAssetId
+        );
+      }
+      return true;
+    });
+
+    return matchingAssets.length > 0;
+  })();
+
+  const canResolveRequest = isIssueReport || isRequestedAssetAllocatedToEmployee;
 
   /**
    * @description: Closes action modal, searches for matching target asset, and opens maintenance ticket creation dialog
@@ -145,28 +180,36 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
    * @description: Marks request as reviewed in employee portal store and triggers maintenance ticket workflow if applicable
    * @returns {void}
    */
-  const handleMarkReviewed = () => {
-    markAsReviewed(
-      request.id,
-      adminActor,
-      translateRequest('toasts.reviewNote', {
-        defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.REVIEW_NOTE,
-      }),
-    );
-    toast.success(
-      translateRequest('toasts.reviewed', {
-        requestId: request.requestId,
-        defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.TOAST_REVIEWED(
-          request.requestId,
-        ),
-      }),
-    );
+  const handleMarkReviewed = async () => {
+    if (isUpdating) return;
+    setIsUpdating(true);
+    try {
+      await markAsReviewed(
+        liveRequest.id,
+        adminActor,
+        translateRequest('toasts.reviewNote', {
+          defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.REVIEW_NOTE,
+        }),
+      );
+      toast.success(
+        translateRequest('toasts.reviewed', {
+          requestId: liveRequest.requestId,
+          defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.TOAST_REVIEWED(
+            liveRequest.requestId,
+          ),
+        }),
+      );
 
-    if (
-      request.workflowMode === REQUEST_WORKFLOW_MODES.REPORT_ISSUE ||
-      request.type === REQUEST_TYPES.MAINTENANCE
-    ) {
-      handleCreateMaintenanceTicketClick();
+      if (
+        liveRequest.workflowMode === REQUEST_WORKFLOW_MODES.REPORT_ISSUE ||
+        liveRequest.type === REQUEST_TYPES.MAINTENANCE
+      ) {
+        handleCreateMaintenanceTicketClick();
+      }
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to mark request as reviewed.'));
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -220,9 +263,12 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
       const lastName =
         nameParts.slice(1).join(' ') || EMPLOYEE_CREATION_DEFAULTS.FALLBACK_LAST_NAME;
       targetEmployee = {
-        id: request.employeeId || `${EMPLOYEE_CREATION_DEFAULTS.ID_PREFIX}${Date.now()}`,
+        id:
+          liveRequest.employeeUserId ||
+          liveRequest.employeeId ||
+          `${EMPLOYEE_CREATION_DEFAULTS.ID_PREFIX}${Date.now()}`,
         employeeId:
-          request.employeeId || `${EMPLOYEE_CREATION_DEFAULTS.EMPLOYEE_ID_PREFIX}${Date.now()}`,
+          liveRequest.employeeId || `${EMPLOYEE_CREATION_DEFAULTS.EMPLOYEE_ID_PREFIX}${Date.now()}`,
         firstName,
         lastName,
         email: request.employeeEmail || '',
@@ -246,8 +292,9 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
    * @param {React.SyntheticEvent} event - Form submit event
    * @returns {void}
    */
-  const handleTakeAction = (event: React.SyntheticEvent) => {
+  const handleTakeAction = async (event: React.SyntheticEvent) => {
     event.preventDefault();
+    if (isUpdating) return;
     if (!actionNotesInput.trim()) {
       toast.error(
         translateRequest('toasts.errorSpecifyAction', {
@@ -257,16 +304,23 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
       return;
     }
 
-    markActionTaken(request.id, adminActor, actionNotesInput.trim());
-    toast.success(
-      translateRequest('toasts.actionLogged', {
-        requestId: request.requestId,
-        defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.TOAST_ACTION_LOGGED(
-          request.requestId,
-        ),
-      }),
-    );
-    setActiveActionTab(ADMIN_ACTION_TABS.OVERVIEW);
+    setIsUpdating(true);
+    try {
+      await markActionTaken(liveRequest.id, adminActor, actionNotesInput.trim());
+      toast.success(
+        translateRequest('toasts.actionLogged', {
+          requestId: liveRequest.requestId,
+          defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.TOAST_ACTION_LOGGED(
+            liveRequest.requestId,
+          ),
+        }),
+      );
+      setActiveActionTab(ADMIN_ACTION_TABS.OVERVIEW);
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to record action.'));
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   /**
@@ -274,25 +328,39 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
    * @param {React.SyntheticEvent} event - Form submit event
    * @returns {void}
    */
-  const handleResolve = (event: React.SyntheticEvent) => {
+  const handleResolve = async (event: React.SyntheticEvent) => {
     event.preventDefault();
-    markAsResolved(
-      request.id,
-      adminActor,
-      resolutionNotesInput.trim() ||
-        translateRequest('toasts.resolutionDefaultNote', {
-          defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.RESOLUTION_DEFAULT_NOTE,
+    if (isUpdating) return;
+    if (!canResolveRequest) {
+      toast.error(
+        'Cannot resolve this asset request until the requested asset is allocated to the requesting employee.',
+      );
+      return;
+    }
+    setIsUpdating(true);
+    try {
+      await markAsResolved(
+        liveRequest.id,
+        adminActor,
+        resolutionNotesInput.trim() ||
+          translateRequest('toasts.resolutionDefaultNote', {
+            defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.RESOLUTION_DEFAULT_NOTE,
+          }),
+      );
+      toast.success(
+        translateRequest('toasts.resolved', {
+          requestId: liveRequest.requestId,
+          defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.TOAST_RESOLVED(
+            liveRequest.requestId,
+          ),
         }),
-    );
-    toast.success(
-      translateRequest('toasts.resolved', {
-        requestId: request.requestId,
-        defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.TOAST_RESOLVED(
-          request.requestId,
-        ),
-      }),
-    );
-    setActiveActionTab(ADMIN_ACTION_TABS.OVERVIEW);
+      );
+      setActiveActionTab(ADMIN_ACTION_TABS.OVERVIEW);
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to resolve request.'));
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   /**
@@ -300,8 +368,9 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
    * @param {React.SyntheticEvent} event - Form submit event
    * @returns {void}
    */
-  const handleReject = (event: React.SyntheticEvent) => {
+  const handleReject = async (event: React.SyntheticEvent) => {
     event.preventDefault();
+    if (isUpdating) return;
     if (!rejectionReasonInput.trim()) {
       toast.error(
         translateRequest('toasts.errorRejectionReason', {
@@ -311,16 +380,23 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
       return;
     }
 
-    rejectRequest(request.id, adminActor, rejectionReasonInput.trim());
-    toast.error(
-      translateRequest('toasts.rejected', {
-        requestId: request.requestId,
-        defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.TOAST_REJECTED(
-          request.requestId,
-        ),
-      }),
-    );
-    setShowRejectPrompt(false);
+    setIsUpdating(true);
+    try {
+      await rejectRequest(liveRequest.id, adminActor, rejectionReasonInput.trim());
+      toast.error(
+        translateRequest('toasts.rejected', {
+          requestId: liveRequest.requestId,
+          defaultValue: ADMIN_REQUEST_ACTION_MODAL_CONSTANTS.MESSAGES.TOAST_REJECTED(
+            liveRequest.requestId,
+          ),
+        }),
+      );
+      setShowRejectPrompt(false);
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to reject request.'));
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   return (
@@ -565,11 +641,19 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
 
               <button
                 type="button"
-                onClick={() => setActiveActionTab(ADMIN_ACTION_TABS.RESOLVE)}
-                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  activeActionTab === ADMIN_ACTION_TABS.RESOLVE
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
+                disabled={!canResolveRequest}
+                onClick={() => canResolveRequest && setActiveActionTab(ADMIN_ACTION_TABS.RESOLVE)}
+                title={
+                  !canResolveRequest
+                    ? 'Allocate the requested asset to the employee before resolving'
+                    : undefined
+                }
+                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${
+                  !canResolveRequest
+                    ? 'opacity-50 cursor-not-allowed text-muted-foreground'
+                    : activeActionTab === ADMIN_ACTION_TABS.RESOLVE
+                      ? 'bg-emerald-600 text-white shadow-xs cursor-pointer'
+                      : 'text-muted-foreground hover:text-foreground cursor-pointer'
                 }`}
               >
                 {translateRequest('modal.tabResolve', {
@@ -722,6 +806,15 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
                     })}
                   </span>
 
+                  {!isIssueReport && !isRequestedAssetAllocatedToEmployee && (
+                    <div className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 flex items-center gap-2 text-[11px] text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <span>
+                        Allocate the requested asset to {liveRequest.employeeName} before resolving this request.
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2">
                     {isIssueReport ? (
                       !hasMaintenanceTicket && (
@@ -740,6 +833,11 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
                           </span>
                         </Button>
                       )
+                    ) : isRequestedAssetAllocatedToEmployee ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                        <PackageCheck className="size-3.5" />
+                        <span>Asset Allocated</span>
+                      </span>
                     ) : (
                       <Button
                         type="button"
@@ -777,8 +875,14 @@ export const AdminRequestActionModal: React.FC<AdminRequestActionModalProps> = (
                     <Button
                       type="button"
                       size="sm"
-                      onClick={() => setActiveActionTab(ADMIN_ACTION_TABS.RESOLVE)}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-8 px-3 gap-1.5 cursor-pointer shadow-xs"
+                      disabled={!canResolveRequest}
+                      onClick={() => canResolveRequest && setActiveActionTab(ADMIN_ACTION_TABS.RESOLVE)}
+                      title={
+                        !canResolveRequest
+                          ? 'Allocate the requested asset to the employee before resolving'
+                          : undefined
+                      }
+                      className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs h-8 px-3 gap-1.5 cursor-pointer shadow-xs"
                     >
                       <Check className="size-3.5" />
                       <span>

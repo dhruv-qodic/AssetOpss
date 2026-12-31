@@ -1,7 +1,7 @@
 /**
  * @description: Constants, tab validation arrays, tab definitions, and test IDs for SettingsPage page
  */
-import { Palette, Languages, Coins, Calendar, ShieldCheck } from 'lucide-react';
+import { Palette, Languages, Coins, Calendar, ShieldCheck, KeyRound } from 'lucide-react';
 import type { SettingsTab, SettingsTabDefinition } from '@/types/settings';
 
 export const VALID_SETTINGS_TABS: readonly SettingsTab[] = [
@@ -10,6 +10,7 @@ export const VALID_SETTINGS_TABS: readonly SettingsTab[] = [
   'currency',
   'dateFormat',
   'security',
+  'changePassword',
 ] as const;
 
 export const DEFAULT_SETTINGS_TAB: SettingsTab = 'appearance';
@@ -49,6 +50,13 @@ export const SETTINGS_TABS: readonly SettingsTabDefinition[] = [
     defaultLabel: 'Security & Session',
     icon: ShieldCheck,
     description: 'Configure session timeout and authentication preferences',
+  },
+  {
+    id: 'changePassword',
+    labelKey: 'tabs.changePassword',
+    defaultLabel: 'Change Password',
+    icon: KeyRound,
+    description: 'Update your account password or request a password reset link',
   },
 ] as const;
 

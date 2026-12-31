@@ -17,6 +17,7 @@ import { useAssetStore } from '@/store/useAssetStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { getAssetsForEmployee } from '@/utils/employeeAssetHelpers';
 import { validateSessionForAction } from '@/utils/session';
+import { extractApiErrorMessage } from '@/services/apiClient';
 import {
   REQUEST_MODAL_MESSAGES,
   REQUEST_MODAL_TITLES,
@@ -133,10 +134,15 @@ export const EmployeeRequestModal: React.FC = () => {
     requestWorkflowMode,
     setRequestWorkflowMode,
     createRequest,
+    availableAssets: storeAvailableAssets,
+    myAssets: storeMyAssets,
+    fetchEmployeeAssets,
   } = useEmployeePortalStore();
 
   const user = useAuthStore((state) => state.user);
+  const accessToken = useAuthStore((state) => state.accessToken);
   const allAssets = useAssetStore((state) => state.assets);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Active workflow mode tab
   const [activeTab, setActiveTab] = useState<EmployeeRequestWorkflowMode>(
@@ -176,8 +182,11 @@ export const EmployeeRequestModal: React.FC = () => {
 
   const selectedCategory = newAssetForm.watch('category') || REQUEST_MODAL_CATEGORIES.ALL;
 
-  // Pool of available unallocated assets
+  // Pool of available unallocated assets (live from backend /assets/available, fallback to store for tests)
   const availableAssets = useMemo(() => {
+    if (storeAvailableAssets.length > 0) {
+      return storeAvailableAssets;
+    }
     return allAssets.filter((asset) => {
       const isAvailable =
         asset.status === REQUEST_MODAL_ASSET_STATUSES.AVAILABLE ||
@@ -186,7 +195,7 @@ export const EmployeeRequestModal: React.FC = () => {
           asset.status !== REQUEST_MODAL_ASSET_STATUSES.LOST);
       return isAvailable;
     });
-  }, [allAssets]);
+  }, [storeAvailableAssets, allAssets]);
 
   // Dynamically filtered available assets by category and in-dropdown search query
   const filteredAvailableAssets = useMemo(() => {
@@ -210,7 +219,10 @@ export const EmployeeRequestModal: React.FC = () => {
   }, [availableAssets, selectedCategory, availableSearch]);
 
   // Allocated assets for the logged-in employee
-  const allocatedAssets = useMemo(() => getAssetsForEmployee(user), [user]);
+  const allocatedAssets = useMemo(
+    () => (storeMyAssets.length > 0 ? storeMyAssets : getAssetsForEmployee(user)),
+    [storeMyAssets, user],
+  );
 
   // Allocated asset options for the project's reusable custom Select
   const allocatedAssetOptions = useMemo(() => {
@@ -237,6 +249,9 @@ export const EmployeeRequestModal: React.FC = () => {
   // Synchronize modal state on opening
   useEffect(() => {
     if (isRequestModalOpen) {
+      if (accessToken) {
+        void fetchEmployeeAssets();
+      }
       setActiveTab(requestWorkflowMode);
 
       // Reset Tab 1 form
@@ -273,6 +288,8 @@ export const EmployeeRequestModal: React.FC = () => {
     }
   }, [
     isRequestModalOpen,
+    accessToken,
+    fetchEmployeeAssets,
     requestWorkflowMode,
     selectedAssetForRequest,
     newAssetForm,
@@ -310,7 +327,8 @@ export const EmployeeRequestModal: React.FC = () => {
   if (!isRequestModalOpen || !user) return null;
 
   // ── Form Submissions ──────────────────────────────────────────
-  const onSubmitNewAsset = (data: NewAssetRequestFormData) => {
+  const onSubmitNewAsset = async (data: NewAssetRequestFormData) => {
+    if (isSubmitting) return;
     if (!validateSessionForAction(REQUEST_MODAL_SESSION_ACTIONS.CREATE_ASSET_REQUEST)) {
       return;
     }
@@ -335,34 +353,42 @@ export const EmployeeRequestModal: React.FC = () => {
         ? REQUEST_MODAL_REQUEST_TYPES.ACCESSORY
         : REQUEST_MODAL_REQUEST_TYPES.NEW_HARDWARE;
 
-    const newReq = createRequest(
-      {
-        type: requestType,
-        workflowMode: REQUEST_MODAL_WORKFLOW_MODES.NEW_ASSET,
-        title: data.title.trim(),
-        description: data.description.trim(),
-        priority: data.priority as EmployeeRequestPriority,
-        assetId: asset.assetId,
-        assetName: `${asset.name} (${asset.model || asset.category})`,
-      },
-      {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        employeeId: user.employeeId,
-        department: user.department,
-      },
-    );
+    setIsSubmitting(true);
+    try {
+      const newReq = await createRequest(
+        {
+          type: requestType,
+          workflowMode: REQUEST_MODAL_WORKFLOW_MODES.NEW_ASSET,
+          title: data.title.trim(),
+          description: data.description.trim(),
+          priority: data.priority as EmployeeRequestPriority,
+          assetId: asset.id || asset.assetId,
+          assetName: `${asset.name} (${asset.model || asset.category})`,
+        },
+        {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          employeeId: user.employeeId,
+          department: user.department,
+        },
+      );
 
-    toast.success(REQUEST_MODAL_UI.REQUEST_SUBMITTED_SUCCESS(newReq.requestId));
-    closeRequestModal();
+      toast.success(REQUEST_MODAL_UI.REQUEST_SUBMITTED_SUCCESS(newReq.requestId));
+      closeRequestModal();
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to submit asset request.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const onErrorNewAsset = () => {
     toast.error(REQUEST_MODAL_MESSAGES.VALIDATION_ERROR);
   };
 
-  const onSubmitReportIssue = (data: ReportIssueFormData) => {
+  const onSubmitReportIssue = async (data: ReportIssueFormData) => {
+    if (isSubmitting) return;
     if (!validateSessionForAction(REQUEST_MODAL_SESSION_ACTIONS.REPORT_ISSUE)) {
       return;
     }
@@ -372,28 +398,35 @@ export const EmployeeRequestModal: React.FC = () => {
         assetItem.id === data.allocatedAssetId || assetItem.assetId === data.allocatedAssetId,
     );
 
-    const newReq = createRequest(
-      {
-        type: REQUEST_MODAL_REQUEST_TYPES.MAINTENANCE,
-        workflowMode: REQUEST_MODAL_WORKFLOW_MODES.REPORT_ISSUE,
-        issueCategory: data.issueCategory,
-        title: data.title.trim(),
-        description: `${REQUEST_MODAL_UI.REPORT_CATEGORY_PREFIX}${data.issueCategory}${REQUEST_MODAL_UI.REPORT_CATEGORY_SUFFIX}${data.description.trim()}`,
-        priority: data.priority as EmployeeRequestPriority,
-        assetId: matchedAsset?.assetId || data.allocatedAssetId,
-        assetName: matchedAsset?.name || REQUEST_MODAL_UI.DEFAULT_HARDWARE_NAME,
-      },
-      {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        employeeId: user.employeeId,
-        department: user.department,
-      },
-    );
+    setIsSubmitting(true);
+    try {
+      const newReq = await createRequest(
+        {
+          type: REQUEST_MODAL_REQUEST_TYPES.MAINTENANCE,
+          workflowMode: REQUEST_MODAL_WORKFLOW_MODES.REPORT_ISSUE,
+          issueCategory: data.issueCategory,
+          title: data.title.trim(),
+          description: `${REQUEST_MODAL_UI.REPORT_CATEGORY_PREFIX}${data.issueCategory}${REQUEST_MODAL_UI.REPORT_CATEGORY_SUFFIX}${data.description.trim()}`,
+          priority: data.priority as EmployeeRequestPriority,
+          assetId: matchedAsset?.id || matchedAsset?.assetId || data.allocatedAssetId,
+          assetName: matchedAsset?.name || REQUEST_MODAL_UI.DEFAULT_HARDWARE_NAME,
+        },
+        {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          employeeId: user.employeeId,
+          department: user.department,
+        },
+      );
 
-    toast.success(REQUEST_MODAL_UI.REPORT_SUBMITTED_SUCCESS(newReq.requestId));
-    closeRequestModal();
+      toast.success(REQUEST_MODAL_UI.REPORT_SUBMITTED_SUCCESS(newReq.requestId));
+      closeRequestModal();
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to submit issue report.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const onErrorReportIssue = () => {

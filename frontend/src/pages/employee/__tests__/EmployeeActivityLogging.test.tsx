@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import * as requestService from '@/services/requestService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useActivityStore } from '@/store/useActivityStore';
 import { useAssetStore } from '@/store/useAssetStore';
@@ -24,17 +25,57 @@ describe('Employee Activity Logging & History Audit Trail', () => {
     useAssetStore.setState({ assets: [] });
     useEmployeeStore.setState({ employees: [] });
     useEmployeePortalStore.setState({ requests: [] });
+    vi.restoreAllMocks();
+    vi.spyOn(requestService, 'createRequestApi').mockImplementation(async (input) => {
+      const now = new Date().toISOString();
+      return {
+        id: `req_${Math.random().toString(36).slice(2)}`,
+        requestId: 'REQ-1001',
+        employeeId: mockEmployee.employeeId,
+        employeeName: mockEmployee.name,
+        employeeEmail: mockEmployee.email,
+        department: mockEmployee.department,
+        type: input.type,
+        workflowMode: input.workflowMode || 'NEW_ASSET',
+        issueCategory: input.issueCategory,
+        title: input.title,
+        description: input.description,
+        assetId: input.assetId,
+        assetName: input.assetName,
+        priority: input.priority || 'MEDIUM',
+        status: 'PENDING',
+        isReviewed: false,
+        isActionTaken: false,
+        isResolved: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+    vi.spyOn(requestService, 'reviewRequestApi').mockImplementation(async (id, notes) => ({
+      ...(useEmployeePortalStore.getState().requests.find((r) => r.id === id)!),
+      isReviewed: true,
+      reviewNotes: notes,
+      status: 'REVIEWED',
+    }));
+    vi.spyOn(requestService, 'resolveRequestApi').mockImplementation(async (id, notes) => ({
+      ...(useEmployeePortalStore.getState().requests.find((r) => r.id === id)!),
+      isReviewed: true,
+      isActionTaken: true,
+      isResolved: true,
+      resolutionNotes: notes,
+      status: 'RESOLVED',
+    }));
     useAuthStore.setState({
       user: mockEmployee,
       isAuthenticated: true,
     });
   });
 
-  it('logs activity when an employee requests a new asset and displays it in employee history', () => {
+  it('logs activity when an employee requests a new asset and displays it in employee history', async () => {
     const portalStore = useEmployeePortalStore.getState();
 
     // Employee requests a new asset
-    const newReq = portalStore.createRequest(
+    const newReq = await portalStore.createRequest(
       {
         type: 'NEW_HARDWARE',
         workflowMode: 'NEW_ASSET',
@@ -79,11 +120,11 @@ describe('Employee Activity Logging & History Audit Trail', () => {
     expect(employeeHistory[0].title).toBe('Requested Dell Precision Workstation');
   });
 
-  it('logs activity when an employee reports an issue and displays it in employee history', () => {
+  it('logs activity when an employee reports an issue and displays it in employee history', async () => {
     const portalStore = useEmployeePortalStore.getState();
 
     // Employee reports an issue
-    const newReq = portalStore.createRequest(
+    const newReq = await portalStore.createRequest(
       {
         type: 'MAINTENANCE',
         workflowMode: 'REPORT_ISSUE',
@@ -240,11 +281,11 @@ describe('Employee Activity Logging & History Audit Trail', () => {
     );
   });
 
-  it('logs activity when an admin reviews or resolves an employee request and surfaces it to employee', () => {
+  it('logs activity when an admin reviews or resolves an employee request and surfaces it to employee', async () => {
     const portalStore = useEmployeePortalStore.getState();
 
     // 1. Employee creates request
-    const req = portalStore.createRequest(
+    const req = await portalStore.createRequest(
       {
         type: 'NEW_HARDWARE',
         workflowMode: 'NEW_ASSET',
@@ -264,14 +305,14 @@ describe('Employee Activity Logging & History Audit Trail', () => {
     );
 
     // 2. Admin reviews the request
-    portalStore.markAsReviewed(
+    await portalStore.markAsReviewed(
       req.id,
       { name: 'Miles Dyson', id: 'admin_miles' },
       'Approved for IT provisioning',
     );
 
     // 3. Admin resolves the request
-    portalStore.markAsResolved(
+    await portalStore.markAsResolved(
       req.id,
       { name: 'Miles Dyson', id: 'admin_miles' },
       'Hardware deployed to desk',

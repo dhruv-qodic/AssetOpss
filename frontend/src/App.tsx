@@ -6,6 +6,7 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useActivityStore } from '@/store/useActivityStore';
 import { useAssetStore } from '@/store/useAssetStore';
+import { useEmployeePortalStore } from '@/store/useEmployeePortalStore';
 import { useMaintenanceStore } from '@/store/useMaintenanceStore';
 import { useSessionTimeout } from '@/hooks/useSessionTimeout';
 import { useAutomatedAlerts } from '@/hooks/useAutomatedAlerts';
@@ -34,13 +35,24 @@ function App() {
     if (!accessToken) {
       useActivityStore.getState().clearActivities();
       useAssetStore.getState().clearAssets();
+      useEmployeePortalStore.getState().clearPortalData();
       return;
     }
 
     const { hasFetched, isLoading } = useActivityStore.getState();
     if (!hasFetched && !isLoading) {
       void fetchHistory().then(async () => {
-        if (!user || user.role !== 'EMPLOYEE') {
+        if (user?.role === 'EMPLOYEE') {
+          const portalStore = useEmployeePortalStore.getState();
+          await Promise.all([
+            !portalStore.hasFetchedAssets && !portalStore.isLoadingAssets
+              ? portalStore.fetchEmployeeAssets()
+              : Promise.resolve(),
+            !portalStore.hasFetchedRequests && !portalStore.isLoadingRequests
+              ? portalStore.fetchMyRequests()
+              : Promise.resolve(),
+          ]);
+        } else {
           const assetStore = useAssetStore.getState();
           const maintenanceStore = useMaintenanceStore.getState();
           if (!assetStore.hasFetched && !assetStore.isLoading) {
