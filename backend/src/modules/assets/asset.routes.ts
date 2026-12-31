@@ -20,6 +20,12 @@ const router = Router();
 router.use(verifyJWT);
 
 router.get(
+  '/available',
+  validate({ query: listAssetsQuerySchema }),
+  assetController.listAvailableAssets,
+);
+
+router.get(
   '/',
   authorizeRoles(ROLES.ADMIN, ROLES.MANAGER),
   validate({ query: listAssetsQuerySchema }),

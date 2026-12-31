@@ -25,6 +25,7 @@ export interface EmployeeAssetRequest {
   id: string;
   requestId: string;
   employeeId: string;
+  employeeUserId?: string;
   employeeName: string;
   employeeEmail: string;
   department: string;
@@ -189,4 +190,50 @@ export function hasMaintenanceTicketForRequest(
   }
 
   return false;
+}
+
+/**
+ * Checks whether the target asset of an asset request is already allocated.
+ */
+export function isRequestTargetAssetAllocated(
+  request: EmployeeAssetRequest,
+  assets: Array<{
+    id: string;
+    assetId?: string;
+    status?: string;
+    assignedTo?: {
+      id?: string;
+      email?: string;
+      employeeId?: string;
+    } | null;
+  }> = [],
+): boolean {
+  if (request.assetId) {
+    const cleanId = request.assetId.trim().toLowerCase();
+    const targetAsset = assets.find(
+      (a) => a.id.toLowerCase() === cleanId || (a.assetId && a.assetId.toLowerCase() === cleanId),
+    );
+    if (targetAsset) {
+      return (
+        targetAsset.status === 'Allocated' ||
+        targetAsset.status === 'ALLOCATED' ||
+        Boolean(targetAsset.assignedTo)
+      );
+    }
+  }
+
+  const cleanEmail = request.employeeEmail?.trim().toLowerCase();
+  const cleanEmpCode = request.employeeId?.trim().toLowerCase();
+  const cleanEmpUserId = request.employeeUserId?.trim().toLowerCase();
+
+  return assets.some((asset) => {
+    if (asset.status !== 'Allocated' && asset.status !== 'ALLOCATED') return false;
+    const assigned = asset.assignedTo;
+    if (!assigned) return false;
+    return Boolean(
+      (cleanEmpUserId && assigned.id?.trim().toLowerCase() === cleanEmpUserId) ||
+        (cleanEmail && assigned.email?.trim().toLowerCase() === cleanEmail) ||
+        (cleanEmpCode && assigned.employeeId?.trim().toLowerCase() === cleanEmpCode),
+    );
+  });
 }

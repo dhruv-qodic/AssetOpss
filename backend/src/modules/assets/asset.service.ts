@@ -161,6 +161,24 @@ async function attachActiveAllocations(assets: Array<{ toJSON(): unknown }>) {
   }));
 }
 
+export async function listAvailableAssets(query: ListAssetsQuery) {
+  const filter = buildAssetFilter({ ...query, status: ASSET_STATUS.AVAILABLE });
+  const skip = (query.page - 1) * query.limit;
+  const sort = getSortOrder(query.sortBy);
+
+  const [assets, totalItems] = await Promise.all([
+    Asset.find(filter).sort(sort).skip(skip).limit(query.limit),
+    Asset.countDocuments(filter),
+  ]);
+
+  const pagination = buildPaginationMeta(query.page, query.limit, totalItems);
+
+  return {
+    assets: assets.map((asset) => asset.toJSON()),
+    pagination,
+  };
+}
+
 export async function listAssets(query: ListAssetsQuery) {
   const filter = buildAssetFilter(query);
   const skip = (query.page - 1) * query.limit;

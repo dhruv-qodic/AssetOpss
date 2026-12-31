@@ -11,6 +11,20 @@ import {
   UpdateAssetInput,
 } from './asset.validation';
 
+export const listAvailableAssets = asyncHandler(async (req: Request, res: Response) => {
+  const query = req.query as unknown as ListAssetsQuery;
+  const result = await assetService.listAvailableAssets(query);
+
+  res.status(200).json(
+    new ApiResponse(
+      200,
+      result.assets,
+      'Available assets fetched successfully.',
+      result.pagination,
+    ),
+  );
+});
+
 export const listAssets = asyncHandler(async (req: Request, res: Response) => {
   const query = req.query as unknown as ListAssetsQuery;
   const result = await assetService.listAssets(query);

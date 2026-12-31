@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/table';
 import { useEmployeePortalStore } from '@/store/useEmployeePortalStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { extractApiErrorMessage } from '@/services/apiClient';
 import { useAssetStore } from '@/store/useAssetStore';
 import { useEmployeeStore } from '@/store/useEmployeeStore';
 import { useMaintenanceStore } from '@/store/useMaintenanceStore';
@@ -51,6 +52,7 @@ import {
   isRequestActionTaken,
   isRequestResolved,
   hasMaintenanceTicketForRequest,
+  isRequestTargetAssetAllocated,
 } from '@/types/employeePortal';
 import { formatDate } from '@/utils/date';
 import { RequestLifecycleIndicators } from '@/components/common/RequestLifecycleIndicators';
@@ -88,9 +90,17 @@ export default function AssetRequestsPage() {
   const requestTranslation = useTranslation(ASSET_REQUESTS_PAGE_CONFIG.TRANSLATION_NAMESPACE);
   const translateRequest = requestTranslation.t;
   const requests = useEmployeePortalStore((state) => state.requests);
+  const fetchAllRequests = useEmployeePortalStore((state) => state.fetchAllRequests);
   const markAsReviewed = useEmployeePortalStore((state) => state.markAsReviewed);
   const rejectRequest = useEmployeePortalStore((state) => state.rejectRequest);
   const currentUser = useAuthStore((state) => state.user);
+  const accessToken = useAuthStore((state) => state.accessToken);
+
+  useEffect(() => {
+    if (accessToken) {
+      void fetchAllRequests();
+    }
+  }, [accessToken, fetchAllRequests]);
   const openAllocateModal = useAssetStore((state) => state.openAllocateModal);
   const maintenanceTickets = useMaintenanceStore((state) => state.tickets);
   const allAssets = useAssetStore((state) => state.assets);
@@ -319,7 +329,7 @@ export default function AssetRequestsPage() {
    * @param {EmployeeAssetRequest} request - Employee asset request record
    * @returns {void}
    */
-  const handleQuickReview = (event: React.MouseEvent, request: EmployeeAssetRequest) => {
+  const handleQuickReview = async (event: React.MouseEvent, request: EmployeeAssetRequest) => {
     event.stopPropagation();
     const adminActor = {
       name: currentUser?.name
@@ -327,25 +337,29 @@ export default function AssetRequestsPage() {
         : ACTOR_DEFAULTS.DEFAULT_TITLE,
       id: currentUser?.id,
     };
-    markAsReviewed(
-      request.id,
-      adminActor,
-      translateRequest(ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.KEY_REVIEW_NOTE, {
-        defaultValue: ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.REVIEW_NOTE,
-      }),
-    );
-    toast.success(
-      translateRequest(ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.KEY_REVIEWED, {
-        requestId: request.requestId,
-        defaultValue: ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.REVIEWED(request.requestId),
-      }),
-    );
+    try {
+      await markAsReviewed(
+        request.id,
+        adminActor,
+        translateRequest(ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.KEY_REVIEW_NOTE, {
+          defaultValue: ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.REVIEW_NOTE,
+        }),
+      );
+      toast.success(
+        translateRequest(ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.KEY_REVIEWED, {
+          requestId: request.requestId,
+          defaultValue: ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.REVIEWED(request.requestId),
+        }),
+      );
 
-    if (
-      request.workflowMode === REQUEST_WORKFLOW_MODES.REPORT_ISSUE ||
-      request.type === REQUEST_TYPES.MAINTENANCE
-    ) {
-      handleCreateMaintenanceTicket(event, request);
+      if (
+        request.workflowMode === REQUEST_WORKFLOW_MODES.REPORT_ISSUE ||
+        request.type === REQUEST_TYPES.MAINTENANCE
+      ) {
+        handleCreateMaintenanceTicket(event, request);
+      }
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to mark request as reviewed.'));
     }
   };
 
@@ -400,7 +414,7 @@ export default function AssetRequestsPage() {
       const firstName = nameParts[0] || EMPLOYEE_FALLBACK_DEFAULTS.FIRST_NAME;
       const lastName = nameParts.slice(1).join(' ') || EMPLOYEE_FALLBACK_DEFAULTS.LAST_NAME;
       targetEmployee = {
-        id: request.employeeId || `${EMPLOYEE_FALLBACK_DEFAULTS.ID_PREFIX}${Date.now()}`,
+        id: request.employeeUserId || request.employeeId || `${EMPLOYEE_FALLBACK_DEFAULTS.ID_PREFIX}${Date.now()}`,
         employeeId:
           request.employeeId || `${EMPLOYEE_FALLBACK_DEFAULTS.EMPLOYEE_ID_PREFIX}${Date.now()}`,
         firstName,
@@ -427,7 +441,7 @@ export default function AssetRequestsPage() {
    * @param {EmployeeAssetRequest} request - Employee asset request record
    * @returns {void}
    */
-  const handleDirectReject = (event: React.MouseEvent, request: EmployeeAssetRequest) => {
+  const handleDirectReject = async (event: React.MouseEvent, request: EmployeeAssetRequest) => {
     event.stopPropagation();
     const adminActor = {
       name: currentUser?.name
@@ -435,19 +449,23 @@ export default function AssetRequestsPage() {
         : ACTOR_DEFAULTS.DEFAULT_TITLE,
       id: currentUser?.id,
     };
-    rejectRequest(
-      request.id,
-      adminActor,
-      translateRequest(ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.KEY_RESOLUTION_DEFAULT_NOTE, {
-        defaultValue: ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.RESOLUTION_DEFAULT_NOTE,
-      }),
-    );
-    toast.error(
-      translateRequest(ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.KEY_REJECTED, {
-        requestId: request.requestId,
-        defaultValue: ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.REJECTED(request.requestId),
-      }),
-    );
+    try {
+      await rejectRequest(
+        request.id,
+        adminActor,
+        translateRequest(ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.KEY_RESOLUTION_DEFAULT_NOTE, {
+          defaultValue: ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.RESOLUTION_DEFAULT_NOTE,
+        }),
+      );
+      toast.error(
+        translateRequest(ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.KEY_REJECTED, {
+          requestId: request.requestId,
+          defaultValue: ASSET_REQUESTS_PAGE_CONSTANTS.TOASTS.REJECTED(request.requestId),
+        }),
+      );
+    } catch (error) {
+      toast.error(extractApiErrorMessage(error, 'Failed to reject request.'));
+    }
   };
 
   return (
@@ -1058,7 +1076,7 @@ export default function AssetRequestsPage() {
                                       </TooltipContent>
                                     </Tooltip>
                                   )
-                                ) : (
+                                ) : !isRequestTargetAssetAllocated(req, allAssets) ? (
                                   <Tooltip>
                                     <TooltipTrigger
                                       type="button"
@@ -1087,7 +1105,7 @@ export default function AssetRequestsPage() {
                                       )}
                                     </TooltipContent>
                                   </Tooltip>
-                                )}
+                                ) : null}
 
                                 {!isActionTaken && !hasMaintenanceTicket && (
                                   <Tooltip>
@@ -1357,7 +1375,7 @@ export default function AssetRequestsPage() {
                                 </span>
                               </Button>
                             )
-                          ) : (
+                          ) : !isRequestTargetAssetAllocated(req, allAssets) ? (
                             <Button
                               type="button"
                               size="sm"
@@ -1374,7 +1392,7 @@ export default function AssetRequestsPage() {
                                 )}
                               </span>
                             </Button>
-                          )}
+                          ) : null}
 
                           {!isActionTaken && !hasMaintenanceTicket && (
                             <Button

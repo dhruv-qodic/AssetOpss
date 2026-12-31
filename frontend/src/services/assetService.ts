@@ -332,6 +332,42 @@ export function mapUpdateInputToApiPayload(
   return payload;
 }
 
+export async function listAvailableAssetsApi(
+  params: ListAssetsQueryParams = {},
+): Promise<{ assets: Asset[]; pagination?: ApiPaginationMeta }> {
+  const { data } = await apiClient.get<ApiPaginatedResponsePayload<ApiAsset[]>>(
+    '/assets/available',
+    { params },
+  );
+
+  return {
+    assets: Array.isArray(data.data) ? data.data.map(mapApiAssetToFrontendAsset) : [],
+    pagination: data.pagination,
+  };
+}
+
+export async function fetchAllAvailableAssetsApi(
+  params: Omit<ListAssetsQueryParams, 'page' | 'limit'> = {},
+): Promise<Asset[]> {
+  const allAssets: Asset[] = [];
+  let currentPage = 1;
+  let hasNextPage = true;
+
+  while (hasNextPage) {
+    const result = await listAvailableAssetsApi({
+      ...params,
+      page: currentPage,
+      limit: 100,
+    });
+    allAssets.push(...result.assets);
+    hasNextPage = Boolean(result.pagination?.hasNextPage);
+    currentPage += 1;
+    if (currentPage > 50) break;
+  }
+
+  return allAssets;
+}
+
 export async function listAssetsApi(
   params: ListAssetsQueryParams = {},
 ): Promise<{ assets: Asset[]; pagination?: ApiPaginationMeta }> {

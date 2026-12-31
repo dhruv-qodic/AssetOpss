@@ -280,9 +280,54 @@ describe('EmployeeRequestModal Component', () => {
     });
   });
 
-  it('updates real-time lifecycle indicators when Admin or Manager takes actions', () => {
+  it('updates real-time lifecycle indicators when Admin or Manager takes actions', async () => {
+    const requestService = await import('@/services/requestService');
+    const now = new Date().toISOString();
+    const baseReq = {
+      id: 'req_test_1',
+      requestId: 'REQ-1001',
+      employeeId: 'usr_emp_01',
+      employeeName: 'John Doe',
+      employeeEmail: 'john@company.com',
+      department: 'General',
+      type: 'NEW_HARDWARE' as const,
+      workflowMode: 'NEW_ASSET' as const,
+      title: 'MacBook Pro Request',
+      description: 'New workstation request for mobile dev',
+      priority: 'HIGH' as const,
+      status: 'PENDING' as const,
+      isReviewed: false,
+      isActionTaken: false,
+      isResolved: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    vi.spyOn(requestService, 'createRequestApi').mockResolvedValueOnce(baseReq);
+    vi.spyOn(requestService, 'reviewRequestApi').mockResolvedValueOnce({
+      ...baseReq,
+      isReviewed: true,
+      reviewedBy: 'Dhruv Faldu (Admin)',
+      reviewNotes: 'Hardware requisition verified.',
+      status: 'REVIEWED',
+    });
+    vi.spyOn(requestService, 'actionRequestApi').mockResolvedValueOnce({
+      ...baseReq,
+      isReviewed: true,
+      isActionTaken: true,
+      actionNotes: 'Device dispatched to courier.',
+      status: 'ACTION_TAKEN',
+    });
+    vi.spyOn(requestService, 'resolveRequestApi').mockResolvedValueOnce({
+      ...baseReq,
+      isReviewed: true,
+      isActionTaken: true,
+      isResolved: true,
+      resolutionNotes: 'Handover completed and signed.',
+      status: 'RESOLVED',
+    });
+
     // Seed a pending request in store
-    const req = useEmployeePortalStore.getState().createRequest(
+    const req = await useEmployeePortalStore.getState().createRequest(
       {
         type: 'NEW_HARDWARE',
         workflowMode: 'NEW_ASSET',
@@ -305,8 +350,8 @@ describe('EmployeeRequestModal Component', () => {
     expect(latest.isReviewed).toBe(false);
 
     // 2. Admin views/accepts -> markAsReviewed
-    act(() => {
-      useEmployeePortalStore
+    await act(async () => {
+      await useEmployeePortalStore
         .getState()
         .markAsReviewed(req.id, admin, 'Hardware requisition verified.');
     });
@@ -317,8 +362,8 @@ describe('EmployeeRequestModal Component', () => {
     expect(latest.status).toBe('REVIEWED');
 
     // 3. Admin takes action -> markActionTaken
-    act(() => {
-      useEmployeePortalStore
+    await act(async () => {
+      await useEmployeePortalStore
         .getState()
         .markActionTaken(req.id, admin, 'Device dispatched to courier.');
     });
@@ -330,8 +375,8 @@ describe('EmployeeRequestModal Component', () => {
     expect(latest.status).toBe('ACTION_TAKEN');
 
     // 4. Admin completes request -> markAsResolved
-    act(() => {
-      useEmployeePortalStore
+    await act(async () => {
+      await useEmployeePortalStore
         .getState()
         .markAsResolved(req.id, admin, 'Handover completed and signed.');
     });

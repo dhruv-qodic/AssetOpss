@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Laptop,
   Plus,
@@ -33,8 +33,19 @@ const CATEGORIES = EMPLOYEE_MY_ASSETS_PAGE_CONSTANTS.CATEGORIES;
  */
 export default function EmployeeMyAssetsPage() {
   const user = useAuthStore((state) => state.user);
+  const accessToken = useAuthStore((state) => state.accessToken);
   const assets = useAssetStore((state) => state.assets);
+  const myAssets = useEmployeePortalStore((state) => state.myAssets);
+  const hasFetchedAssets = useEmployeePortalStore((state) => state.hasFetchedAssets);
+  const isLoadingAssets = useEmployeePortalStore((state) => state.isLoadingAssets);
+  const fetchEmployeeAssets = useEmployeePortalStore((state) => state.fetchEmployeeAssets);
   const openRequestModal = useEmployeePortalStore((state) => state.openRequestModal);
+
+  useEffect(() => {
+    if (accessToken && !hasFetchedAssets && !isLoadingAssets) {
+      void fetchEmployeeAssets();
+    }
+  }, [accessToken, hasFetchedAssets, isLoadingAssets, fetchEmployeeAssets]);
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -42,7 +53,10 @@ export default function EmployeeMyAssetsPage() {
   const [selectedAssetForDetails, setSelectedAssetForDetails] = useState<Asset | null>(null);
   const [selectedAssetForReturn, setSelectedAssetForReturn] = useState<Asset | null>(null);
 
-  const allocatedAssets = useMemo(() => getAssetsForEmployee(user, assets), [user, assets]);
+  const allocatedAssets = useMemo(
+    () => (myAssets.length > 0 ? myAssets : getAssetsForEmployee(user, assets)),
+    [myAssets, user, assets],
+  );
 
   // Filtered Assets
   const filteredAssets = useMemo(() => {
