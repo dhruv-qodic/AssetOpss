@@ -19,6 +19,9 @@ import healthRouter from './modules/health/health.routes';
 
 const app: Application = express();
 
+// Trust Render's reverse proxy
+app.set('trust proxy', 1);
+
 // Security headers
 app.use(helmet());
 
